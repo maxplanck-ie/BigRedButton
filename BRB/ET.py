@@ -304,11 +304,12 @@ def DNA(config, outputDir, baseDict, sample2lib):
                 sep="\t",
                 usecols=["Sample", "total_passed", "duplicates_passed"],
             )
+            samples = dup_df["Sample"].astype(str).str.removesuffix(".markdup")
             # Unknown (NaN, left out of the payload) if the sample is not present in dup_df.
-            if sampleName not in list(dup_df["Sample"].astype(str)):
+            if sampleName not in list(samples):
                 entry["dupped_reads"] = float("nan")
             else:
-                dup_df = dup_df.loc[dup_df["Sample"].astype(str) == sampleName]
+                dup_df = dup_df.loc[samples == sampleName]
                 dup_rate = (
                     dup_df["duplicates_passed"].values
                     / dup_df["total_passed"].values
@@ -416,7 +417,9 @@ def fragmentQC(outputDir, sampleName):
     if os.path.exists(f):
         try:
             df = pd.read_csv(f, sep="\t", usecols=["Sample", "read1_passed"])
-            df = df.loc[df["Sample"].astype(str) == sampleName]
+            df = df.loc[
+                df["Sample"].astype(str).str.removesuffix(".markdup") == sampleName
+            ]
             if len(df):
                 out["fragments_total"] = int(df["read1_passed"].values[0])
         except _SALVAGE as e:
@@ -446,7 +449,7 @@ def _multiqcRows(outputDir, fileName, cols):
         return {}
     rows = {}
     for row in pd.read_csv(f, sep="\t", usecols=["Sample", *cols]).to_dict("records"):
-        rows.setdefault(str(row["Sample"]), row)
+        rows.setdefault(str(row["Sample"]).removesuffix(".markdup"), row)
     return rows
 
 

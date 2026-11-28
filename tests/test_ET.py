@@ -563,6 +563,57 @@ class TestDNA:
 
         assert math.isnan(m[0]["dupped_reads"])
 
+    def test_markdup_suffix_flagstat_rows_still_match_the_sample(self, tmp_path):
+        import os
+
+        config = parkourConfig(tmp_path)
+        outputDir = tmp_path / "ChIP_mm10"
+        for d in ("Bowtie2", "multiQC/multiqc_data", "deepTools_qc/bamPEFragmentSize"):
+            os.makedirs(outputDir / d)
+        (outputDir / "Bowtie2" / "S1.Bowtie2_summary.txt").write_text(
+            "some header\n95.50% overall alignment rate\n"
+        )
+        (outputDir / "multiQC/multiqc_data/multiqc_samtools_flagstat.txt").write_text(
+            "Sample\ttotal_passed\tduplicates_passed\tread1_passed\n"
+            "S1.markdup\t100\t10\t60\n"
+        )
+        (
+            outputDir / "deepTools_qc/bamPEFragmentSize/fragmentSize.metric.tsv"
+        ).write_text(
+            "Unnamed: 0\tFrag. Len. Median\nfiltered_bam/S1.filtered.bam\t210\n"
+        )
+        baseDict = {"L1": ["S1", 90, 0.05, 10.0]}
+
+        m = BRB.ET.chromatin(config, str(outputDir), baseDict, {"S1": "L1"})
+
+        assert m[0]["dupped_reads"] == 10.0
+        assert m[0]["insert_size"] == 210
+        assert m[0]["fragments_total"] == 60
+
+    def test_rna_markdup_suffix_flagstat_rows_still_match_the_sample(self, tmp_path):
+        import os
+
+        config = parkourConfig(tmp_path)
+        outputDir = tmp_path / "RNA_human"
+        os.makedirs(outputDir / "STAR" / "S1")
+        os.makedirs(outputDir / "multiQC" / "multiqc_data")
+        (outputDir / "STAR" / "S1" / "S1.Log.final.out").write_text(
+            "Uniquely mapped reads %\t90.00%\n"
+            "% of reads mapped to multiple loci\t5.00%\n"
+        )
+        (outputDir / "multiQC/multiqc_data/multiqc_samtools_flagstat.txt").write_text(
+            "Sample\ttotal_passed\tduplicates_passed\nS1.markdup\t200\t20\n"
+        )
+        (outputDir / "multiQC/multiqc_data/multiqc_featurecounts.txt").write_text(
+            "Sample\tTotal\tAssigned\nS1.filtered\t200\t150\n"
+        )
+
+        m = BRB.ET.RNA(
+            config, str(outputDir), {"L1": ["S1", 90, 0.05, 10.0]}, {"S1": "L1"}
+        )
+
+        assert m[0]["dupped_reads"] == 10.0
+
     def test_sample_without_fragment_row_keeps_its_other_values(self, tmp_path):
         import os
 
