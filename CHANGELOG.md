@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.3](https://github.com/maxplanck-ie/BigRedButton/compare/v1.3.2...v1.3.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **ET:** match multiQC flagstat rows with a .markdup sample suffix ([#197](https://github.com/maxplanck-ie/BigRedButton/issues/197)) ([d48170d](https://github.com/maxplanck-ie/BigRedButton/commit/d48170d339a8989fb5b4dba6bf182437efb0c283))
+
 ## [1.3.2](https://github.com/maxplanck-ie/BigRedButton/compare/v1.3.1...v1.3.2) (2026-11-25)
 
 
