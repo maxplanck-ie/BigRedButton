@@ -608,7 +608,9 @@ class TestDNA:
             "Sample\tTotal\tAssigned\nS1.filtered\t200\t150\n"
         )
 
-        m = BRB.ET.RNA(config, str(outputDir), {"L1": ["S1", 90, 0.05, 10.0]}, {"S1": "L1"})
+        m = BRB.ET.RNA(
+            config, str(outputDir), {"L1": ["S1", 90, 0.05, 10.0]}, {"S1": "L1"}
+        )
 
         assert m[0]["dupped_reads"] == 10.0
 

@@ -417,7 +417,9 @@ def fragmentQC(outputDir, sampleName):
     if os.path.exists(f):
         try:
             df = pd.read_csv(f, sep="\t", usecols=["Sample", "read1_passed"])
-            df = df.loc[df["Sample"].astype(str).str.removesuffix(".markdup") == sampleName]
+            df = df.loc[
+                df["Sample"].astype(str).str.removesuffix(".markdup") == sampleName
+            ]
             if len(df):
                 out["fragments_total"] = int(df["read1_passed"].values[0])
         except _SALVAGE as e:
