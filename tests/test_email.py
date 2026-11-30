@@ -1,4 +1,5 @@
 import configparser
+import email as stdemail
 from unittest.mock import MagicMock, patch
 
 from BRB import email
@@ -157,3 +158,36 @@ class TestFinishedEmailSkippedSuppression:
         assert mockInstance.sendmail.called
         recipients = mockInstance.sendmail.call_args[0][1]
         assert recipients == ["deepseq@example.org"]
+
+
+class TestFinishedEmailShortColumns:
+    @patch("BRB.email.smtplib.SMTP")
+    def test_table_shows_project_number_and_genome_build(self, mockSMTP):
+        config = make_config()
+        msg = [
+            [
+                "4132_Yi_Oudelaar",
+                "UCSC: H. sapiens (GRCh38)",
+                "ChIP-Seq",
+                "DNA",
+                "success",
+                "PARKOUR_OK",
+                False,
+                0,
+            ],
+        ]
+
+        email.finishedEmail(config, msg)
+
+        sent = mockSMTP.return_value.sendmail.call_args[0][2]
+
+        html = (
+            stdemail.message_from_string(sent)
+            .get_payload()[0]
+            .get_payload(decode=True)
+            .decode()
+        )
+        assert "<td>4132 " in html
+        assert "<td>GRCh38 " in html
+        assert "Yi_Oudelaar" not in html
+        assert msg[0][0] == "4132_Yi_Oudelaar"  # caller's rows untouched
