@@ -1,3 +1,4 @@
+import re
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -24,6 +25,24 @@ def errorEmail(config, errTuple, msg):
     s = smtplib.SMTP(config.get("Email", "host"))
     s.send_message(msg)
     s.quit()
+
+
+def shortProject(project):
+    """
+    '4132_Yi_Oudelaar' (or 'Project_4132_Yi_Oudelaar') -> '4132'.
+    Other values pass through.
+    """
+    m = re.match(r"(?:Project_)?(\d+)_", str(project))
+    return m.group(1) if m else project
+
+
+def shortGenome(org):
+    """
+    Parkour organism 'UCSC: H. sapiens (GRCh38)' -> 'GRCh38' (case kept).
+    Values without parentheses pass through.
+    """
+    m = re.search(r"\(([^()]*)\)\s*$", str(org))
+    return m.group(1) if m else org
 
 
 def finishedEmail(config, msg):
@@ -75,7 +94,12 @@ def finishedEmail(config, msg):
     message = (
         _html.render()
         + "\n\n"
-        + tabulate(msg, tabHead, tablefmt="html", disable_numparse=True)
+        + tabulate(
+            [[shortProject(r[0]), shortGenome(r[1]), *r[2:]] for r in msg],
+            tabHead,
+            tablefmt="html",
+            disable_numparse=True,
+        )
         + (f"\n\n<p>Config file commit: {configCommit}</p>" if configCommit else "")
     )
 
