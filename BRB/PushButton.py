@@ -1059,26 +1059,33 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
     10x Multiome (GEX + ATAC), one joint cellranger-arc run per sample.
 
     GEX and ATAC are paired by Parkour sample name: <base>_RNA with
-    <base>_ATAC. With dissectBCL --forcelanesplit the two halves can sit in
-    different <flowcell>_lanes_<n> folders, which BRB processes one at a time
-    and in no fixed order. A pair is therefore run by the first lane folder
-    whose pass finds both halves ready: FASTQs in this folder, or in a sibling
-    folder that already has fastq.made. A pair that has <base>.done (written
-    by the 10x_ARC wrapper) in a sibling lane's output is not run again.
-    Pairs that are not ready yet are left to the sibling lane's pass, so this
-    group is only marked analysis.done when it has nothing left to wait for.
+    <base>_ATAC. The two halves can sit in different run folders under
+    baseData: lane folders of one flowcell (dissectBCL --forcelanesplit,
+    <flowcell>_lanes_<n>) or two flowcells, one per modality. BRB processes
+    run folders one at a time and in no fixed order, and Parkour returns every
+    library of the request for each flowcell. A pair is therefore run by the
+    first run folder whose pass finds both halves ready: FASTQs in this
+    folder, or in another folder of the same project that already has
+    fastq.made. A pair that has <base>.done (written by the 10x_ARC wrapper)
+    in another run folder's output is not run again.
+    Pairs that are not ready yet are left to the later pass of the other run
+    folder, so this group is only marked analysis.done when it has nothing
+    left to wait for.
 
     Anything that keeps a pair from running is written, one line each, to
     MULTIOME_NOTE in outputDir and logged as a warning:
-    - waiting: one half's FASTQs are not in any ready lane folder yet;
-    - unpaired: Parkour has only the GEX or only the ATAC library on this
-      flowcell (other flowcell, different organism, or a name that does not
-      end in _RNA/_ATAC);
+    - waiting: one half's FASTQs are not in any ready run folder yet;
+    - unpaired: Parkour has only the GEX or only the ATAC library in this
+      request (different organism, or a name that does not end in
+      _RNA/_ATAC);
     - duplicate: two GEX (or two ATAC) libraries share one base name;
-    - split: one half has FASTQs in more than one lane folder, while
+    - split: one half has FASTQs in more than one run folder, while
       cellranger-arc takes one input folder per modality.
     Only "waiting" holds back analysis.done; the others never resolve
     by themselves and need the operator.
+    Only run folders under the same baseData (one platform and, for Aviti,
+    one instrument) are searched, and the group's latest sequencing_data
+    directory is assumed for all of them.
     """
     project = BRB.misc.pacifier(project)
     _org_name, org_label, org_yaml = organism
@@ -1087,27 +1094,10 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
         return outputDir, 0, True
     runID = config.get("Options", "runID")
     baseData = config.get("Paths", "baseData")
-    lane = re.match(r"^(.*)_lanes_\d+$", runID)
-    if lane:
-        laneIDs = sorted(
-            (
-                p.name
-                for p in Path(baseData).glob(f"{lane.group(1)}_lanes_*")
-                if re.search(r"_lanes_\d+$", p.name)
-            ),
-            key=lambda n: int(n.rsplit("_", 1)[1]),
-        )
-    else:
-        laneIDs = [runID]
-    ready = [
-        laneID
-        for laneID in laneIDs
-        if laneID == runID or Path(baseData, laneID, "fastq.made").exists()
-    ]
 
-    def inLane(path, laneID):
-        # Same path with the run folder component swapped for laneID.
-        return Path(*(laneID if part == runID else part for part in Path(path).parts))
+    def inRun(path, otherRun):
+        # Same path with the run folder component swapped for otherRun.
+        return Path(*(otherRun if part == runID else part for part in Path(path).parts))
 
     # Project folder of this run: where linkFiles/scATAC also read FASTQs.
     if tuples[0][3]:
@@ -1121,17 +1111,25 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
             f"Project_{project}",
         )
 
+    # Run folders that can hold the other half: this one plus every other
+    # demultiplexed run folder that has this project.
+    ready = [runID] + sorted(
+        p.parent.name
+        for p in Path(baseData).glob("*/fastq.made")
+        if p.parent.name != runID and inRun(projectDir, p.parent.name).is_dir()
+    )
+
     # Locate each Parkour library: pair base, FASTQ sample name, and the
-    # ready lane folders that hold its FASTQs.
+    # ready run folders that hold its FASTQs.
     issues = []
     halves = {"_RNA": {}, "_ATAC": {}}
     for t in tuples:
         suffix = MULTIOME_PROTOCOLS[t[2]]
         base = BRB.misc.pacifier(t[1]).removesuffix(suffix)
         found = [
-            inLane(projectDir, laneID)
-            for laneID in ready
-            if any(inLane(projectDir, laneID).glob(f"Sample_{t[0]}/*.fastq.gz"))
+            inRun(projectDir, otherRun)
+            for otherRun in ready
+            if any(inRun(projectDir, otherRun).glob(f"Sample_{t[0]}/*.fastq.gz"))
         ]
         # dissectBCL rewrites umlauts and spaces in FASTQ names, so the name
         # the wrapper searches for is taken from disk, not from Parkour.
@@ -1159,22 +1157,22 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
             have, miss = ("ATAC", "GEX") if gex is None else ("GEX", "ATAC")
             issues.append(
                 f"{base}: {have} library {(gex or atac)['lib']} has no {miss} "
-                "partner on this flowcell in Parkour, not run."
+                "partner in this Parkour request, not run."
             )
             continue
         if gex["dup"] or atac["dup"]:
             continue
         doneIn = [
-            laneID
-            for laneID in laneIDs
-            if laneID != runID
-            and inLane(outputDir, laneID).joinpath(f"{base}.done").exists()
+            otherRun
+            for otherRun in ready
+            if otherRun != runID
+            and inRun(outputDir, otherRun).joinpath(f"{base}.done").exists()
         ]
         if doneIn:
             log.info(f"{project}: Multiome sample {base} already done in {doneIn[0]}.")
             continue
         split = [
-            f"{kind} {h['lib']} has FASTQs in {len(h['dirs'])} lane folders"
+            f"{kind} {h['lib']} has FASTQs in {len(h['dirs'])} run folders"
             for kind, h in (("GEX", gex), ("ATAC", atac))
             if len(h["dirs"]) > 1
         ]
@@ -1192,9 +1190,10 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
         )
     if waiting:
         issues.append(
-            f"{', '.join(waiting)}: waiting for the other half's FASTQs (lane "
-            "folder without fastq.made yet). The pass of the lane folder that "
-            "completes them runs them; if it never comes, run them by hand."
+            f"{', '.join(waiting)}: waiting for the other half's FASTQs (run "
+            "folder without fastq.made yet, or not sequenced yet). The pass of "
+            "the run folder that completes them runs them; if it never comes, "
+            "run them by hand."
         )
     else:
         issues = [i for i in issues if not i.startswith("waiting:")]
@@ -1391,7 +1390,7 @@ def filterLaneSamples(config, project, libraries):
     --forcelanesplit), keep only the libraries that have FASTQs in that
     folder's Project_<project>/Sample_<barcode>. Other run folders hold all
     their samples, so they are returned unchanged. Multiome libraries are
-    always kept: scMultiome pairs them across lane folders and decides
+    always kept: scMultiome pairs them across run folders and decides
     whether a pair is run, waits for the other lane, or needs the operator.
     """
     runID = config.get("Options", "runID")

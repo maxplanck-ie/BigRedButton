@@ -370,7 +370,7 @@ class TestMultiomeEdgeCases:
         assert len(cmds) == 1
         assert "--pair ko:ko_RNA:ko_ATAC" in cmds[0]
         assert "--pair con:" not in cmds[0]
-        assert "con: ATAC 99L003 has FASTQs in 2 lane folders" in note(tmp_path, 2)
+        assert "con: ATAC 99L003 has FASTQs in 2 run folders" in note(tmp_path, 2)
 
     def test_duplicate_base_name_is_not_run(self, multiome):
         tmp_path, cmds = multiome
@@ -445,3 +445,128 @@ class TestMultiomeEdgeCases:
             "/data/repository/organisms/hg38/snakePipes_organism.yaml --snakemakePath"
             in cmds[0]
         )
+
+
+GEX_RUN = "261028_A00931_0938_BGEXGEXGE"
+ATAC_RUN = "261030_A00931_0940_BATACATAC"
+
+
+def makeRun(tmp_path, runID, samples, suffixes, ready=True):
+    project = tmp_path / "base" / runID / f"Project_{PROJECT}"
+    for barcode, name in samples.items():
+        (project / f"Sample_{barcode}").mkdir(parents=True)
+        for sfx in suffixes:
+            (project / f"Sample_{barcode}" / f"{name}_{sfx}.fastq.gz").touch()
+    if ready:
+        (tmp_path / "base" / runID / "fastq.made").touch()
+
+
+def runConfig(tmp_path, runID):
+    config = multiomeConfig(tmp_path, 1)
+    config["Options"]["runID"] = runID
+    return config
+
+
+@pytest.fixture
+def twoFlowcells(tmp_path, monkeypatch):
+    """One flowcell per modality; Parkour returns the whole request for both."""
+    makeRun(tmp_path, GEX_RUN, {"99L001": "con_RNA", "99L002": "ko_RNA"}, ["R1", "R2"])
+    makeRun(
+        tmp_path,
+        ATAC_RUN,
+        {"99L003": "con_ATAC", "99L004": "ko_ATAC"},
+        ["I1", "I2", "R1", "R2"],
+    )
+    monkeypatch.setattr(PushButton, "POOL_SIZE", 1)
+    monkeypatch.setattr(
+        BRB.ET,
+        "phoneHome",
+        lambda config, outputDir, pipeline, tuples, org, label, project, libType: [
+            project,
+            org,
+            libType,
+            pipeline,
+            "success",
+            "PARKOUR_OK",
+        ],
+    )
+    for fn in ("copyCellRanger", "tidyUpABit", "stripRights"):
+        monkeypatch.setattr(PushButton, fn, lambda *a, **k: None)
+    cmds = []
+    monkeypatch.setattr(
+        PushButton, "runManagedSubprocess", lambda cmd, **k: cmds.append(cmd)
+    )
+    return tmp_path, cmds
+
+
+class TestMultiomeTwoFlowcells:
+    def test_flowcell_processed_first_runs_the_joint_arc_across_flowcells(
+        self, twoFlowcells
+    ):
+        tmp_path, cmds = twoFlowcells
+
+        PushButton.runFlowcell(runConfig(tmp_path, GEX_RUN), MULTIOME)
+
+        assert len(cmds) == 1
+        assert f"--gex-indir {tmp_path}/base/{GEX_RUN}/Project_{PROJECT} " in cmds[0]
+        assert f"--atac-indir {tmp_path}/base/{ATAC_RUN}/Project_{PROJECT} " in cmds[0]
+        assert "--pair con:con_RNA:con_ATAC" in cmds[0]
+        assert f"-o {tmp_path}/base/{GEX_RUN}/Analysis_{PROJECT}/" in cmds[0]
+
+    def test_second_flowcell_does_not_rerun_pairs_done_by_the_first(
+        self, twoFlowcells
+    ):
+        tmp_path, cmds = twoFlowcells
+        PushButton.runFlowcell(runConfig(tmp_path, GEX_RUN), MULTIOME)
+        out = next((tmp_path / "base" / GEX_RUN).glob("Analysis_*/*"))
+        for base in ("con", "ko"):  # what the 10x_ARC wrapper writes per pair
+            (out / f"{base}.done").touch()
+        cmds.clear()
+
+        PushButton.runFlowcell(runConfig(tmp_path, ATAC_RUN), MULTIOME)
+
+        assert cmds == []
+
+    def test_first_flowcell_waits_and_second_flowcell_runs_the_pair(self, tmp_path):
+        # GEX flowcell is processed while the ATAC flowcell is not
+        # demultiplexed yet: nothing runs, then the ATAC flowcell's pass does.
+        cmds = []
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(PushButton, "POOL_SIZE", 1)
+            mp.setattr(
+                BRB.ET,
+                "phoneHome",
+                lambda config, outputDir, pipeline, tuples, org, label, project, libType: [
+                    project,
+                    org,
+                    libType,
+                    pipeline,
+                    "success",
+                    "PARKOUR_OK",
+                ],
+            )
+            for fn in ("copyCellRanger", "tidyUpABit", "stripRights"):
+                mp.setattr(PushButton, fn, lambda *a, **k: None)
+            mp.setattr(
+                PushButton, "runManagedSubprocess", lambda cmd, **k: cmds.append(cmd)
+            )
+            makeRun(
+                tmp_path, GEX_RUN, {"99L001": "con_RNA", "99L002": "ko_RNA"}, ["R1", "R2"]
+            )
+
+            msg = PushButton.runFlowcell(runConfig(tmp_path, GEX_RUN), MULTIOME)
+
+            assert cmds == []
+            assert [str(m[4]).startswith("ATTENTION") for m in msg] == [True]
+            assert not list((tmp_path / "base" / GEX_RUN).rglob("analysis.done"))
+
+            makeRun(
+                tmp_path,
+                ATAC_RUN,
+                {"99L003": "con_ATAC", "99L004": "ko_ATAC"},
+                ["I1", "I2", "R1", "R2"],
+            )
+            PushButton.runFlowcell(runConfig(tmp_path, ATAC_RUN), MULTIOME)
+
+        assert len(cmds) == 1
+        assert f"-o {tmp_path}/base/{ATAC_RUN}/Analysis_{PROJECT}/" in cmds[0]
