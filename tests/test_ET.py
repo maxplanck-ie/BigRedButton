@@ -264,7 +264,7 @@ class TestDNA:
             }
         ]
 
-    def test_relacs_output_sends_stats_per_demuxed_sample(self, tmp_path):
+    def test_relacs_output_sends_library_level_stats_only(self, tmp_path):
         import os
 
         config = parkourConfig(tmp_path)
@@ -319,25 +319,6 @@ class TestDNA:
                 # Covid_Pol2 has no flagstat row: no weight, so it is left out
                 "mapped_reads": 95.5,
                 "frip": 0.25,
-                "demuxed_samples": {
-                    "Uninf_Pol2": {
-                        "mapped_reads": 95.5,
-                        "dupped_reads": 10.0,
-                        "fragments_total": 60,
-                        "peak_count": 12,
-                        "frip": 0.25,
-                        "peak_genome_coverage": 0.01,
-                    },
-                    "Covid_Pol2": {
-                        "mapped_reads": 80.0,
-                        "fragment_q1": 100,
-                        "fragment_median": 210,
-                        "fragment_q3": 300,
-                        "fragment_p10": 50,
-                        "fragment_p90": 400,
-                        "insert_size": 210,
-                    },
-                },
             },
             {
                 "barcode": "L2",
@@ -367,7 +348,8 @@ class TestDNA:
 
         m = BRB.ET.DNA(config, str(outputDir), baseDict, {"S1": "L1"})
 
-        assert m[0]["demuxed_samples"] == {
+        assert "demuxed_samples" not in m[0]
+        assert BRB.ET._relacsSamples(str(outputDir))[0]["L1"] == {
             "Uninf_Pol2": {
                 "mapped_reads": 95.5,
                 "peak_count": 12,
@@ -398,7 +380,7 @@ class TestDNA:
 
         m = BRB.ET.DNA(config, str(outputDir), baseDict, {"S1": "L1"})
 
-        assert m[0]["demuxed_samples"] == {
+        assert BRB.ET._relacsSamples(str(outputDir))[0]["L1"] == {
             "Pellet_1:_Rep1_INPUT": {
                 "mapped_reads": 95.5,
                 "dupped_reads": 10.0,
@@ -431,7 +413,7 @@ class TestDNA:
 
         m = BRB.ET.DNA(config, str(outputDir), baseDict, {"S1": "L1"})
 
-        assert m[0]["demuxed_samples"] == {
+        assert BRB.ET._relacsSamples(str(outputDir))[0]["L1"] == {
             "D1": {"mapped_reads": 90.0, "dupped_reads": 10.0, "fragments_total": 60},
             "D2": {"mapped_reads": 90.0, "fragments_total": 40},
         }
@@ -467,12 +449,6 @@ class TestDNA:
             "fragment_median": 175.0,  # (10*100 + 30*200) / 40
             "frip": 0.25,  # (10*0.1 + 30*0.3) / 40
         }  # no peak_count: the samples' peak sets overlap
-
-    def test_dropNaN_cleans_nested_demuxed_samples(self):
-        m = [{"barcode": "L1", "demuxed_samples": {"S": {"a": float("nan"), "b": 1}}}]
-        assert BRB.ET.dropNaN(m) == [
-            {"barcode": "L1", "demuxed_samples": {"S": {"b": 1}}}
-        ]
 
     def test_non_relacs_output_adds_mapping_dup_and_insert_size(self, tmp_path):
         import os
