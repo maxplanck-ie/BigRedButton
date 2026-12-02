@@ -187,8 +187,7 @@ def _relacsSamples(outputDir):
     """
     {library: {demuxed sample: stats}} for a RELACS analysis. Mapping ran on the
     demultiplexed samples listed in RELACS_sampleSheet.txt (Sample_<library>,
-    barcode, demuxed name), so Parkour gets one dict per demuxed sample under its
-    library. Per sample: mapped_reads, dupped_reads, insert_size, fragment_*,
+    barcode, demuxed name). Per sample: mapped_reads, dupped_reads, insert_size, fragment_*,
     fragments_total, peak_count, frip, peak_genome_coverage; a key is left out
     when its source file has no entry for that sample.
     Returns (that dict, {demuxed sample: total_passed}).
@@ -258,8 +257,8 @@ def DNA(config, outputDir, baseDict, sample2lib):
     """
     # baseDict, sample2lib = getBaseStatistics(config, outputDir)
     # With RELACS the Bowtie2/flagstat/fragment/peak files are named after the demuxed
-    # samples, not sample2lib. Parkour matches on library barcode, so the library entry
-    # carries one stats dict per demuxed sample under "demuxed_samples".
+    # samples, not sample2lib. Parkour tracks the sequencing at library level, so the
+    # per demuxed sample stats are only aggregated into the library entry.
     if Path(outputDir, "RELACS_sampleSheet.txt").exists():
         samples, weights = _relacsSamples(outputDir)
         m = []
@@ -272,7 +271,6 @@ def DNA(config, outputDir, baseDict, sample2lib):
             }
             if k in samples:
                 entry.update(_relacsLibrary(samples[k], weights))
-                entry["demuxed_samples"] = samples[k]
             m.append(entry)
         log.info(f"ET - DNA module detected RELACS. Returning {m}")
         return m
@@ -686,14 +684,10 @@ def scRNAseq(config, outputDir, baseDict, sample2lib):
 def dropNaN(msg):
     """json.dumps writes NaN (not valid JSON); a 0/0 rate must be left out instead."""
 
-    def clean(d):
-        return {
-            k: clean(v) if isinstance(v, dict) else v
-            for k, v in d.items()
-            if not (isinstance(v, float) and math.isnan(v))
-        }
-
-    return [clean(e) for e in msg]
+    return [
+        {k: v for k, v in e.items() if not (isinstance(v, float) and math.isnan(v))}
+        for e in msg
+    ]
 
 
 def _parkourFailed(ret):
