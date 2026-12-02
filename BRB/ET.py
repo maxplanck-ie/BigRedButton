@@ -620,11 +620,7 @@ def dropNaN(msg):
     """json.dumps writes NaN (not valid JSON); a 0/0 rate must be left out instead."""
 
     return [
-        {
-            k: v
-            for k, v in e.items()
-            if not (isinstance(v, float) and math.isnan(v))
-        }
+        {k: v for k, v in e.items() if not (isinstance(v, float) and math.isnan(v))}
         for e in msg
     ]
 
