@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/maxplanck-ie/BigRedButton/compare/v1.3.3...v1.4.0) (2026-12-02)
+
+
+### Features
+
+* **email:** show project number and bare genome build in finished table ([#199](https://github.com/maxplanck-ie/BigRedButton/issues/199)) ([aded68d](https://github.com/maxplanck-ie/BigRedButton/commit/aded68d597e3e4227257358fee14d15b8beeefe8))
+
 ## [1.3.3](https://github.com/maxplanck-ie/BigRedButton/compare/v1.3.2...v1.3.3) (2026-11-28)
 
 
