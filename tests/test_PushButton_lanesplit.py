@@ -513,9 +513,7 @@ class TestMultiomeTwoFlowcells:
         assert "--pair con:con_RNA:con_ATAC" in cmds[0]
         assert f"-o {tmp_path}/base/{GEX_RUN}/Analysis_{PROJECT}/" in cmds[0]
 
-    def test_second_flowcell_does_not_rerun_pairs_done_by_the_first(
-        self, twoFlowcells
-    ):
+    def test_second_flowcell_does_not_rerun_pairs_done_by_the_first(self, twoFlowcells):
         tmp_path, cmds = twoFlowcells
         PushButton.runFlowcell(runConfig(tmp_path, GEX_RUN), MULTIOME)
         out = next((tmp_path / "base" / GEX_RUN).glob("Analysis_*/*"))
@@ -565,7 +563,10 @@ class TestMultiomeTwoFlowcells:
                 PushButton, "runManagedSubprocess", lambda cmd, **k: cmds.append(cmd)
             )
             makeRun(
-                tmp_path, GEX_RUN, {"99L001": "con_RNA", "99L002": "ko_RNA"}, ["R1", "R2"]
+                tmp_path,
+                GEX_RUN,
+                {"99L001": "con_RNA", "99L002": "ko_RNA"},
+                ["R1", "R2"],
             )
 
             msg = PushButton.runFlowcell(runConfig(tmp_path, GEX_RUN), MULTIOME)

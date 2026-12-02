@@ -1180,9 +1180,7 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
             otherRun
             for otherRun in ready
             if otherRun != runID
-            and arcPairDone(
-                inRun(outputDir, otherRun), base, (gex["lib"], atac["lib"])
-            )
+            and arcPairDone(inRun(outputDir, otherRun), base, (gex["lib"], atac["lib"]))
         ]
         if doneIn:
             log.info(f"{project}: Multiome sample {base} already done in {doneIn[0]}.")
