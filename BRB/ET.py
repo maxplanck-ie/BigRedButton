@@ -1,3 +1,4 @@
+import csv
 import glob
 import json
 import math
@@ -616,6 +617,70 @@ def makePairs(config, outputDir, baseDict, sample2lib):
     return m
 
 
+def _cellrangerValue(text):
+    """A cellranger metrics_summary.csv cell as a number: "95.2%" -> 95.2, "12,345" -> 12345.0.
+
+    NaN (left out of the payload) for an empty or unparsable cell, never 0.
+    """
+    try:
+        return float(text.strip().rstrip("%").replace(",", ""))
+    except (AttributeError, ValueError):
+        return float("nan")
+
+
+# Parkour field <- cellranger count metrics_summary.csv column (all percentages).
+# "Confidently" is cellranger's unique mapping (MAPQ 255).
+CELLRANGER_FIELDS = {
+    "mapped_reads": "Reads Mapped to Genome",
+    "uniq_mapped": "Reads Mapped Confidently to Genome",
+    "assigned_reads": "Reads Mapped Confidently to Transcriptome",
+}
+
+
+def cellrangerStats(fname):
+    """{Parkour field: %} from a cellranger count metrics_summary.csv (header + one row).
+
+    A column that is absent or not a number is left out, not sent as 0.
+    """
+    with open(fname, newline="") as f:
+        rows = list(csv.DictReader(f))
+    if len(rows) != 1:
+        raise ValueError(f"{fname}: expected one data row, found {len(rows)}")
+    out = {}
+    for field, col in CELLRANGER_FIELDS.items():
+        val = _cellrangerValue(rows[0].get(col))
+        if not math.isnan(val):
+            out[field] = val
+    return out
+
+
+def scRNAseq(config, outputDir, baseDict, sample2lib):
+    """
+    Base statistics plus the library-level mapping rates of 10x cellranger count.
+
+    <outputDir>/<sample>/outs/metrics_summary.csv, one per sample (see CELLRANGER_FIELDS).
+    A library without a usable file (also Cel-Seq 2, which has none) gets base statistics only.
+    """
+    m = []
+    for lib, v in baseDict.items():
+        entry = {
+            "barcode": lib,
+            "reads_pf_sequenced": v[1],
+            "confident_reads": v[2],
+            "optical_duplicates": v[3],
+        }
+        fname = f"{outputDir}/{v[0]}/outs/metrics_summary.csv"
+        if os.path.exists(fname):
+            try:
+                entry.update(cellrangerStats(fname))
+            except (OSError, ValueError, csv.Error) as e:
+                log.warning(f"scRNAseq: {lib}: unusable {fname}: {e}")
+        else:
+            log.warning(f"scRNAseq: {lib} has no {fname}; sending base statistics only")
+        m.append(entry)
+    return m
+
+
 def dropNaN(msg):
     """json.dumps writes NaN (not valid JSON); a 0/0 rate must be left out instead."""
 
@@ -685,6 +750,7 @@ def phoneHome(
         "RNA": RNA,
         "HiC": HiC,
         "makePairs": makePairs,
+        "scRNAseq": scRNAseq,
     }
     if pipeline in parsers:
         try:
