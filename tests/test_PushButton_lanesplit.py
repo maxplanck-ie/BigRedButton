@@ -6,6 +6,7 @@ parkour2 fixtures (library_sample_shared/fixtures/libraryprotocol.json).
 """
 
 import configparser
+from pathlib import Path
 
 import pytest
 
@@ -253,8 +254,7 @@ class TestMultiome:
         lane1Out = next(
             (tmp_path / "base" / f"{FLOWCELL}_lanes_1").glob("Analysis_*/*")
         )
-        for base in ("con", "ko"):  # what the 10x_ARC wrapper writes per pair
-            (lane1Out / f"{base}.done").touch()
+        markDone(lane1Out, {"con": ("99L001", "99L003"), "ko": ("99L002", "99L004")})
         cmds.clear()
 
         PushButton.runFlowcell(multiomeConfig(tmp_path, 2), MULTIOME)
@@ -519,13 +519,27 @@ class TestMultiomeTwoFlowcells:
         tmp_path, cmds = twoFlowcells
         PushButton.runFlowcell(runConfig(tmp_path, GEX_RUN), MULTIOME)
         out = next((tmp_path / "base" / GEX_RUN).glob("Analysis_*/*"))
-        for base in ("con", "ko"):  # what the 10x_ARC wrapper writes per pair
-            (out / f"{base}.done").touch()
+        markDone(out, {"con": ("99L001", "99L003"), "ko": ("99L002", "99L004")})
         cmds.clear()
 
         PushButton.runFlowcell(runConfig(tmp_path, ATAC_RUN), MULTIOME)
 
         assert cmds == []
+
+    def test_same_names_with_new_barcodes_are_a_new_pair(self, twoFlowcells):
+        # A library prepared again under the same name (new barcode) must not
+        # be taken for the pair the first flowcell already analysed.
+        tmp_path, cmds = twoFlowcells
+        PushButton.runFlowcell(runConfig(tmp_path, GEX_RUN), MULTIOME)
+        out = next((tmp_path / "base" / GEX_RUN).glob("Analysis_*/*"))
+        markDone(out, {"con": ("99L009", "99L010"), "ko": ("99L011", "99L012")})
+        cmds.clear()
+
+        PushButton.runFlowcell(runConfig(tmp_path, ATAC_RUN), MULTIOME)
+
+        assert len(cmds) == 1
+        assert "--pair con:con_RNA:con_ATAC" in cmds[0]
+        assert "--pair ko:ko_RNA:ko_ATAC" in cmds[0]
 
     def test_first_flowcell_waits_and_second_flowcell_runs_the_pair(self, tmp_path):
         # GEX flowcell is processed while the ATAC flowcell is not
@@ -570,3 +584,19 @@ class TestMultiomeTwoFlowcells:
 
         assert len(cmds) == 1
         assert f"-o {tmp_path}/base/{ATAC_RUN}/Analysis_{PROJECT}/" in cmds[0]
+
+
+def markDone(outDir, pairs):
+    """What the 10x_ARC wrapper leaves per pair: <base>.done plus fq_ln links.
+
+    pairs maps base -> (GEX barcode, ATAC barcode); links point into the
+    Sample_<barcode> dirs of the project, as the Snakefile's find_fastqs does.
+    """
+    for base, barcodes in pairs.items():
+        for kind, barcode in zip(("gex", "atac"), barcodes):
+            d = Path(outDir, "fq_ln", base, kind)
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{base}_S1_L001_R1_001.fastq.gz").symlink_to(
+                Path("/nowhere") / f"Sample_{barcode}" / f"{base}_R1.fastq.gz"
+            )
+        Path(outDir, f"{base}.done").touch()

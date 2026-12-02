@@ -1054,6 +1054,19 @@ def scATAC(config, group, project, organism, analysisType, tuples):
     return outputDir, 0, True
 
 
+def arcPairDone(outDir, base, libs):
+    """
+    True if outDir holds <base>.done from the 10x_ARC wrapper for exactly
+    these libraries. The wrapper links each pair's FASTQs under
+    fq_ln/<base>/{gex,atac}/ into Sample_<barcode>/, so a library prepared
+    again under the same name (new barcode) does not count as done.
+    """
+    if not Path(outDir, f"{base}.done").exists():
+        return False
+    links = Path(outDir, "fq_ln", base).glob("*/*.fastq.gz")
+    return {p.readlink().parent.name for p in links} == {f"Sample_{b}" for b in libs}
+
+
 def scMultiome(config, group, project, organism, analysisType, tuples):
     """
     10x Multiome (GEX + ATAC), one joint cellranger-arc run per sample.
@@ -1067,7 +1080,8 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
     first run folder whose pass finds both halves ready: FASTQs in this
     folder, or in another folder of the same project that already has
     fastq.made. A pair that has <base>.done (written by the 10x_ARC wrapper)
-    in another run folder's output is not run again.
+    in another run folder's output for the same library barcodes is not run
+    again; the same name with other barcodes is a new pair.
     Pairs that are not ready yet are left to the later pass of the other run
     folder, so this group is only marked analysis.done when it has nothing
     left to wait for.
@@ -1166,7 +1180,9 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
             otherRun
             for otherRun in ready
             if otherRun != runID
-            and inRun(outputDir, otherRun).joinpath(f"{base}.done").exists()
+            and arcPairDone(
+                inRun(outputDir, otherRun), base, (gex["lib"], atac["lib"])
+            )
         ]
         if doneIn:
             log.info(f"{project}: Multiome sample {base} already done in {doneIn[0]}.")
