@@ -1368,6 +1368,15 @@ class TestScRNAseq:
             "assigned_reads",
         }
 
+    def test_cellranger9_gemx_v4_file(self, tmp_path):
+        # cellranger 9.0.1, GEM-X 3' v4, flowcell H75WMDRX7
+        gemx = CELLRANGER_FIXTURE.with_name("metrics_summary_gemx_v4.csv")
+        self.writeMetrics(tmp_path, "scA", gemx.read_text())
+        m = self.parse(tmp_path)
+        assert m[0]["mapped_reads"] == 95.7
+        assert m[0]["uniq_mapped"] == 93.5
+        assert m[0]["assigned_reads"] == 85.0
+
     def test_library_without_file_keeps_base_stats_only(self, tmp_path):
         self.writeMetrics(tmp_path, "scA")
         m = self.parse(tmp_path)
