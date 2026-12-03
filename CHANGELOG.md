@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/maxplanck-ie/BigRedButton/compare/v1.5.0...v1.6.0) (2026-12-03)
+
+
+### Features
+
+* **multiome:** pair GEX and ATAC across flowcells and Aviti instruments ([1a70157](https://github.com/maxplanck-ie/BigRedButton/commit/1a7015794103a56ed6ed9271cc6fa68903427d54)), closes [#201](https://github.com/maxplanck-ie/BigRedButton/issues/201)
+
 ## [1.5.0](https://github.com/maxplanck-ie/BigRedButton/compare/v1.4.0...v1.5.0) (2026-12-03)
 
 
