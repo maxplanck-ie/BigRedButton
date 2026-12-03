@@ -30,8 +30,6 @@ def queryParkour(config):
     sequencer_type = config.get("Options", "sequencerType")
     if sequencer_type == "Aviti":
         FCID = config.get("Options", "runID").split("_")[2]
-        if "-" in FCID:
-            FCID = FCID.split("-")[-1]
         d = {"flowcell_id": FCID}
     else:
         FCID = config.get("Options", "runID").split("_")[3][
