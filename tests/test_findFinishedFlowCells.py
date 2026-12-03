@@ -332,3 +332,15 @@ class TestQueryParkourFlowcellIdDashHandling:
         queryParkour(config)
 
         assert mock_get.call_args.kwargs["params"] == {"flowcell_id": "C605HACXX"}
+
+    @patch("BRB.findFinishedFlowCells.requests.get")
+    def test_aviti_fcid_with_dash_is_kept_whole(self, mock_get):
+        mock_resp = Mock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {}
+        mock_get.return_value = mock_resp
+
+        config = self._config("Aviti", "20261201_AV251009_2621567664-1_lanes_1_2")
+        queryParkour(config)
+
+        assert mock_get.call_args.kwargs["params"] == {"flowcell_id": "2621567664-1"}

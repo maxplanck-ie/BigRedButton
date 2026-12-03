@@ -211,6 +211,7 @@ class TestSendToParkourFlowcellId:
         assert seen["flowcell_id"] == "HCCMWDRXY"
 
     def test_aviti_run_extracts_fcid_from_run_manifest(self, tmp_path, monkeypatch):
+        # dashes are part of the Aviti flowcell id, e.g. 2621567664-1
         config = parkourConfig(tmp_path)
         config.set("Options", "runID", "20260101_AV999999_1234-5-6")
         (tmp_path / "20260101_AV999999_1234-5-6").mkdir()
@@ -224,7 +225,7 @@ class TestSendToParkourFlowcellId:
             ),
         )
         BRB.ET.sendToParkour(config, [{"barcode": "1"}])
-        assert seen["flowcell_id"] == "6"
+        assert seen["flowcell_id"] == "1234-5-6"
 
     def test_illumina_run_with_dash_in_fcid_keeps_only_the_suffix(
         self, tmp_path, monkeypatch
