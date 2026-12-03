@@ -332,5 +332,3 @@ class TestQueryParkourFlowcellIdDashHandling:
         queryParkour(config)
 
         assert mock_get.call_args.kwargs["params"] == {"flowcell_id": "C605HACXX"}
-
-    
