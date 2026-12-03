@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.0](https://github.com/maxplanck-ie/BigRedButton/compare/v1.4.0...v1.5.0) (2026-12-03)
+
+
+### Features
+
+* **ET:** parse 10x cellranger metrics for scRNA ([#204](https://github.com/maxplanck-ie/BigRedButton/issues/204)) ([9770d00](https://github.com/maxplanck-ie/BigRedButton/commit/9770d00d1aac0a96e808ae80303f2ee9263e4ca1))
+* **ET:** send RELACS stats at library level only ([#203](https://github.com/maxplanck-ie/BigRedButton/issues/203)) ([0a3cea3](https://github.com/maxplanck-ie/BigRedButton/commit/0a3cea39bcc5e23d017cb8c22c144dfcbd89eeb1))
+
+
+### Bug Fixes
+
+* keep Aviti flowcell id whole when querying and posting to Parkour ([#207](https://github.com/maxplanck-ie/BigRedButton/issues/207)) ([82cff82](https://github.com/maxplanck-ie/BigRedButton/commit/82cff824bbbf6b0c97414a2b1cd01de1dbc8bc98))
+
 ## [1.4.0](https://github.com/maxplanck-ie/BigRedButton/compare/v1.3.3...v1.4.0) (2026-12-02)
 
 
