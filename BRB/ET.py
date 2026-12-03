@@ -1,3 +1,4 @@
+import csv
 import glob
 import json
 import math
@@ -186,8 +187,7 @@ def _relacsSamples(outputDir):
     """
     {library: {demuxed sample: stats}} for a RELACS analysis. Mapping ran on the
     demultiplexed samples listed in RELACS_sampleSheet.txt (Sample_<library>,
-    barcode, demuxed name), so Parkour gets one dict per demuxed sample under its
-    library. Per sample: mapped_reads, dupped_reads, insert_size, fragment_*,
+    barcode, demuxed name). Per sample: mapped_reads, dupped_reads, insert_size, fragment_*,
     fragments_total, peak_count, frip, peak_genome_coverage; a key is left out
     when its source file has no entry for that sample.
     Returns (that dict, {demuxed sample: total_passed}).
@@ -257,8 +257,8 @@ def DNA(config, outputDir, baseDict, sample2lib):
     """
     # baseDict, sample2lib = getBaseStatistics(config, outputDir)
     # With RELACS the Bowtie2/flagstat/fragment/peak files are named after the demuxed
-    # samples, not sample2lib. Parkour matches on library barcode, so the library entry
-    # carries one stats dict per demuxed sample under "demuxed_samples".
+    # samples, not sample2lib. Parkour tracks the sequencing at library level, so the
+    # per demuxed sample stats are only aggregated into the library entry.
     if Path(outputDir, "RELACS_sampleSheet.txt").exists():
         samples, weights = _relacsSamples(outputDir)
         m = []
@@ -271,7 +271,6 @@ def DNA(config, outputDir, baseDict, sample2lib):
             }
             if k in samples:
                 entry.update(_relacsLibrary(samples[k], weights))
-                entry["demuxed_samples"] = samples[k]
             m.append(entry)
         log.info(f"ET - DNA module detected RELACS. Returning {m}")
         return m
@@ -618,17 +617,77 @@ def makePairs(config, outputDir, baseDict, sample2lib):
     return m
 
 
+def _cellrangerValue(text):
+    """A cellranger metrics_summary.csv cell as a number: "95.2%" -> 95.2, "12,345" -> 12345.0.
+
+    NaN (left out of the payload) for an empty or unparsable cell, never 0.
+    """
+    try:
+        return float(text.strip().rstrip("%").replace(",", ""))
+    except (AttributeError, ValueError):
+        return float("nan")
+
+
+# Parkour field <- cellranger count metrics_summary.csv column (all percentages).
+# "Confidently" is cellranger's unique mapping (MAPQ 255).
+CELLRANGER_FIELDS = {
+    "mapped_reads": "Reads Mapped to Genome",
+    "uniq_mapped": "Reads Mapped Confidently to Genome",
+    "assigned_reads": "Reads Mapped Confidently to Transcriptome",
+}
+
+
+def cellrangerStats(fname):
+    """{Parkour field: %} from a cellranger count metrics_summary.csv (header + one row).
+
+    A column that is absent or not a number is left out, not sent as 0.
+    """
+    with open(fname, newline="") as f:
+        rows = list(csv.DictReader(f))
+    if len(rows) != 1:
+        raise ValueError(f"{fname}: expected one data row, found {len(rows)}")
+    out = {}
+    for field, col in CELLRANGER_FIELDS.items():
+        val = _cellrangerValue(rows[0].get(col))
+        if not math.isnan(val):
+            out[field] = val
+    return out
+
+
+def scRNAseq(config, outputDir, baseDict, sample2lib):
+    """
+    Base statistics plus the library-level mapping rates of 10x cellranger count.
+
+    <outputDir>/<sample>/outs/metrics_summary.csv, one per sample (see CELLRANGER_FIELDS).
+    A library without a usable file (also Cel-Seq 2, which has none) gets base statistics only.
+    """
+    m = []
+    for lib, v in baseDict.items():
+        entry = {
+            "barcode": lib,
+            "reads_pf_sequenced": v[1],
+            "confident_reads": v[2],
+            "optical_duplicates": v[3],
+        }
+        fname = f"{outputDir}/{v[0]}/outs/metrics_summary.csv"
+        if os.path.exists(fname):
+            try:
+                entry.update(cellrangerStats(fname))
+            except (OSError, ValueError, csv.Error) as e:
+                log.warning(f"scRNAseq: {lib}: unusable {fname}: {e}")
+        else:
+            log.warning(f"scRNAseq: {lib} has no {fname}; sending base statistics only")
+        m.append(entry)
+    return m
+
+
 def dropNaN(msg):
     """json.dumps writes NaN (not valid JSON); a 0/0 rate must be left out instead."""
 
-    def clean(d):
-        return {
-            k: clean(v) if isinstance(v, dict) else v
-            for k, v in d.items()
-            if not (isinstance(v, float) and math.isnan(v))
-        }
-
-    return [clean(e) for e in msg]
+    return [
+        {k: v for k, v in e.items() if not (isinstance(v, float) and math.isnan(v))}
+        for e in msg
+    ]
 
 
 def _parkourFailed(ret):
@@ -643,8 +702,6 @@ def sendToParkour(config, msg):
     aviti_check = glob.glob(f"{basePath}/{runID}/RunManifest.csv")
     if aviti_check:
         FCID = config.get("Options", "runID").split("_")[2]
-        if "-" in FCID:
-            FCID = FCID.split("-")[-1]
         d = {"flowcell_id": FCID}
         d["sequences"] = json.dumps(msg)
     else:
@@ -691,6 +748,7 @@ def phoneHome(
         "RNA": RNA,
         "HiC": HiC,
         "makePairs": makePairs,
+        "scRNAseq": scRNAseq,
     }
     if pipeline in parsers:
         try:

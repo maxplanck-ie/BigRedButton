@@ -211,6 +211,7 @@ class TestSendToParkourFlowcellId:
         assert seen["flowcell_id"] == "HCCMWDRXY"
 
     def test_aviti_run_extracts_fcid_from_run_manifest(self, tmp_path, monkeypatch):
+        # dashes are part of the Aviti flowcell id, e.g. 2621567664-1
         config = parkourConfig(tmp_path)
         config.set("Options", "runID", "20260101_AV999999_1234-5-6")
         (tmp_path / "20260101_AV999999_1234-5-6").mkdir()
@@ -224,7 +225,7 @@ class TestSendToParkourFlowcellId:
             ),
         )
         BRB.ET.sendToParkour(config, [{"barcode": "1"}])
-        assert seen["flowcell_id"] == "6"
+        assert seen["flowcell_id"] == "1234-5-6"
 
     def test_illumina_run_with_dash_in_fcid_keeps_only_the_suffix(
         self, tmp_path, monkeypatch
@@ -264,7 +265,7 @@ class TestDNA:
             }
         ]
 
-    def test_relacs_output_sends_stats_per_demuxed_sample(self, tmp_path):
+    def test_relacs_output_sends_library_level_stats_only(self, tmp_path):
         import os
 
         config = parkourConfig(tmp_path)
@@ -319,25 +320,6 @@ class TestDNA:
                 # Covid_Pol2 has no flagstat row: no weight, so it is left out
                 "mapped_reads": 95.5,
                 "frip": 0.25,
-                "demuxed_samples": {
-                    "Uninf_Pol2": {
-                        "mapped_reads": 95.5,
-                        "dupped_reads": 10.0,
-                        "fragments_total": 60,
-                        "peak_count": 12,
-                        "frip": 0.25,
-                        "peak_genome_coverage": 0.01,
-                    },
-                    "Covid_Pol2": {
-                        "mapped_reads": 80.0,
-                        "fragment_q1": 100,
-                        "fragment_median": 210,
-                        "fragment_q3": 300,
-                        "fragment_p10": 50,
-                        "fragment_p90": 400,
-                        "insert_size": 210,
-                    },
-                },
             },
             {
                 "barcode": "L2",
@@ -367,7 +349,8 @@ class TestDNA:
 
         m = BRB.ET.DNA(config, str(outputDir), baseDict, {"S1": "L1"})
 
-        assert m[0]["demuxed_samples"] == {
+        assert "demuxed_samples" not in m[0]
+        assert BRB.ET._relacsSamples(str(outputDir))[0]["L1"] == {
             "Uninf_Pol2": {
                 "mapped_reads": 95.5,
                 "peak_count": 12,
@@ -398,7 +381,7 @@ class TestDNA:
 
         m = BRB.ET.DNA(config, str(outputDir), baseDict, {"S1": "L1"})
 
-        assert m[0]["demuxed_samples"] == {
+        assert BRB.ET._relacsSamples(str(outputDir))[0]["L1"] == {
             "Pellet_1:_Rep1_INPUT": {
                 "mapped_reads": 95.5,
                 "dupped_reads": 10.0,
@@ -431,7 +414,7 @@ class TestDNA:
 
         m = BRB.ET.DNA(config, str(outputDir), baseDict, {"S1": "L1"})
 
-        assert m[0]["demuxed_samples"] == {
+        assert BRB.ET._relacsSamples(str(outputDir))[0]["L1"] == {
             "D1": {"mapped_reads": 90.0, "dupped_reads": 10.0, "fragments_total": 60},
             "D2": {"mapped_reads": 90.0, "fragments_total": 40},
         }
@@ -467,12 +450,6 @@ class TestDNA:
             "fragment_median": 175.0,  # (10*100 + 30*200) / 40
             "frip": 0.25,  # (10*0.1 + 30*0.3) / 40
         }  # no peak_count: the samples' peak sets overlap
-
-    def test_dropNaN_cleans_nested_demuxed_samples(self):
-        m = [{"barcode": "L1", "demuxed_samples": {"S": {"a": float("nan"), "b": 1}}}]
-        assert BRB.ET.dropNaN(m) == [
-            {"barcode": "L1", "demuxed_samples": {"S": {"b": 1}}}
-        ]
 
     def test_non_relacs_output_adds_mapping_dup_and_insert_size(self, tmp_path):
         import os
@@ -1332,3 +1309,87 @@ class TestMakePairs:
         )
         assert m[0]["mapped_reads"] == 0.0
         assert "dupped_reads" not in m[0]
+
+
+CELLRANGER_FIXTURE = (
+    Path(__file__).parent / "data/cellranger/metrics_summary_Control.csv"
+)
+SC_BASE = {"26L1": ["scA", 1000, 1000, 0.5], "26L2": ["scB", 2000, 2000, 0.5]}
+
+
+class TestScRNAseq:
+    def writeMetrics(self, tmp_path, sample, text=None):
+        outs = tmp_path / sample / "outs"
+        outs.mkdir(parents=True)
+        (outs / "metrics_summary.csv").write_text(
+            CELLRANGER_FIXTURE.read_text() if text is None else text
+        )
+
+    def parse(self, tmp_path):
+        return BRB.ET.dropNaN(BRB.ET.scRNAseq(None, str(tmp_path), SC_BASE, {}))
+
+    def test_real_cellranger_file_maps_to_library_level_percentages(self, tmp_path):
+        self.writeMetrics(tmp_path, "scA")
+        m = self.parse(tmp_path)
+        assert m[0]["mapped_reads"] == 95.0
+        assert m[0]["uniq_mapped"] == 90.9
+        assert m[0]["assigned_reads"] == 56.3
+        assert m[0]["reads_pf_sequenced"] == 1000
+        assert set(m[0]) == {
+            "barcode",
+            "reads_pf_sequenced",
+            "confident_reads",
+            "optical_duplicates",
+            "mapped_reads",
+            "uniq_mapped",
+            "assigned_reads",
+        }
+
+    def test_cellranger9_gemx_v4_file(self, tmp_path):
+        # cellranger 9.0.1, GEM-X 3' v4, flowcell H75WMDRX7
+        gemx = CELLRANGER_FIXTURE.with_name("metrics_summary_gemx_v4.csv")
+        self.writeMetrics(tmp_path, "scA", gemx.read_text())
+        m = self.parse(tmp_path)
+        assert m[0]["mapped_reads"] == 95.7
+        assert m[0]["uniq_mapped"] == 93.5
+        assert m[0]["assigned_reads"] == 85.0
+
+    def test_library_without_file_keeps_base_stats_only(self, tmp_path):
+        self.writeMetrics(tmp_path, "scA")
+        m = self.parse(tmp_path)
+        assert "mapped_reads" not in m[1] and "assigned_reads" not in m[1]
+        assert m[1]["optical_duplicates"] == 0.5
+
+    def test_thousands_separators_and_percent_signs_are_parsed(self):
+        assert BRB.ET._cellrangerValue("12,345") == 12345.0
+        assert BRB.ET._cellrangerValue("95.2%") == 95.2
+
+    def test_malformed_value_is_left_out_not_sent_as_zero(self, tmp_path):
+        self.writeMetrics(
+            tmp_path,
+            "scA",
+            "Reads Mapped to Genome,Reads Mapped Confidently to Genome,"
+            "Reads Mapped Confidently to Transcriptome\n"
+            "n/a,,88.5%\n",
+        )
+        m = self.parse(tmp_path)
+        assert "mapped_reads" not in m[0] and "uniq_mapped" not in m[0]
+        assert m[0]["assigned_reads"] == 88.5
+
+    def test_file_with_no_data_row_sends_base_stats_only(self, tmp_path):
+        self.writeMetrics(tmp_path, "scA", "Reads Mapped to Genome\n")
+        m = self.parse(tmp_path)
+        assert "mapped_reads" not in m[0]
+        assert m[0]["reads_pf_sequenced"] == 1000
+
+    def test_phoneHome_dispatches_scRNAseq_parser(self, tmp_path, monkeypatch):
+        self.writeMetrics(tmp_path, "scA")
+        sent = []
+        monkeypatch.setattr(
+            BRB.ET, "getBaseStatistics", lambda *a, **k: (SC_BASE, {"scA": "26L1"})
+        )
+        monkeypatch.setattr(BRB.ET, "sendToParkour", lambda c, msg: sent.append(msg))
+        BRB.ET.phoneHome(
+            None, str(tmp_path), "scRNAseq", [("26L1",)], "Mouse", "mm10", "p", "t"
+        )
+        assert sent[0][0]["mapped_reads"] == 95.0
