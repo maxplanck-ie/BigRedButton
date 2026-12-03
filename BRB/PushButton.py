@@ -1097,9 +1097,10 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
       cellranger-arc takes one input folder per modality.
     Only "waiting" holds back analysis.done; the others never resolve
     by themselves and need the operator.
-    Only run folders under the same baseData (one platform and, for Aviti,
-    one instrument) are searched, and the group's latest sequencing_data
-    directory is assumed for all of them.
+    Run folders of the same platform are searched; for Aviti that includes
+    the other instrument (the two modalities may be sequenced on AVITI and
+    AVITI24). The group's latest sequencing_data directory is assumed for all
+    of them.
     """
     project = BRB.misc.pacifier(project)
     _org_name, org_label, org_yaml = organism
@@ -1109,9 +1110,17 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
     runID = config.get("Options", "runID")
     baseData = config.get("Paths", "baseData")
 
+    thisRun = Path(baseData, runID)
+
     def inRun(path, otherRun):
-        # Same path with the run folder component swapped for otherRun.
-        return Path(*(otherRun if part == runID else part for part in Path(path).parts))
+        # Same path in another run folder. Paths under baseData/<runID> (the
+        # external layout) move to otherRun, which may be on another Aviti
+        # instrument. Group paths (/data/<pi>/sequencing_data*/<runID>/...)
+        # carry no instrument, so only the run folder name is swapped.
+        path = Path(path)
+        if path.is_relative_to(thisRun):
+            return otherRun / path.relative_to(thisRun)
+        return Path(*(otherRun.name if part == runID else part for part in path.parts))
 
     # Project folder of this run: where linkFiles/scATAC also read FASTQs.
     if tuples[0][3]:
@@ -1126,11 +1135,19 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
         )
 
     # Run folders that can hold the other half: this one plus every other
-    # demultiplexed run folder that has this project.
-    ready = [runID] + sorted(
-        p.parent.name
-        for p in Path(baseData).glob("*/fastq.made")
-        if p.parent.name != runID and inRun(projectDir, p.parent.name).is_dir()
+    # demultiplexed run folder that has this project. Aviti run folders sit
+    # under one directory per instrument (baseData is one of them), and the
+    # two modalities may have been sequenced on different instruments.
+    pattern = (
+        "*/*/fastq.made"
+        if config.get("Options", "sequencerType") == "Aviti"
+        else "*/fastq.made"
+    )
+    root = Path(baseData).parent if pattern.startswith("*/*") else Path(baseData)
+    ready = [thisRun] + sorted(
+        p.parent
+        for p in root.glob(pattern)
+        if p.parent != thisRun and inRun(projectDir, p.parent).is_dir()
     )
 
     # Locate each Parkour library: pair base, FASTQ sample name, and the
@@ -1179,11 +1196,13 @@ def scMultiome(config, group, project, organism, analysisType, tuples):
         doneIn = [
             otherRun
             for otherRun in ready
-            if otherRun != runID
+            if otherRun != thisRun
             and arcPairDone(inRun(outputDir, otherRun), base, (gex["lib"], atac["lib"]))
         ]
         if doneIn:
-            log.info(f"{project}: Multiome sample {base} already done in {doneIn[0]}.")
+            log.info(
+                f"{project}: Multiome sample {base} already done in {doneIn[0].name}."
+            )
             continue
         split = [
             f"{kind} {h['lib']} has FASTQs in {len(h['dirs'])} run folders"

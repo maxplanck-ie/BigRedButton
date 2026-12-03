@@ -6,6 +6,7 @@ parkour2 fixtures (library_sample_shared/fixtures/libraryprotocol.json).
 """
 
 import configparser
+import shutil
 from pathlib import Path
 
 import pytest
@@ -451,14 +452,15 @@ GEX_RUN = "261028_A00931_0938_BGEXGEXGE"
 ATAC_RUN = "261030_A00931_0940_BATACATAC"
 
 
-def makeRun(tmp_path, runID, samples, suffixes, ready=True):
-    project = tmp_path / "base" / runID / f"Project_{PROJECT}"
+def makeRun(tmp_path, runID, samples, suffixes, ready=True, serial=None):
+    base = tmp_path / "base" / serial if serial else tmp_path / "base"
+    project = base / runID / f"Project_{PROJECT}"
     for barcode, name in samples.items():
         (project / f"Sample_{barcode}").mkdir(parents=True)
         for sfx in suffixes:
             (project / f"Sample_{barcode}" / f"{name}_{sfx}.fastq.gz").touch()
     if ready:
-        (tmp_path / "base" / runID / "fastq.made").touch()
+        (base / runID / "fastq.made").touch()
 
 
 def runConfig(tmp_path, runID):
@@ -500,6 +502,48 @@ def twoFlowcells(tmp_path, monkeypatch):
 
 
 class TestMultiomeTwoFlowcells:
+    def test_modalities_on_two_aviti_instruments_are_paired(self, twoFlowcells):
+        # AVITI24 (AV251009) holds GEX, AVITI (AV261103) holds ATAC; baseData
+        # is the instrument dir of the flowcell being processed.
+        tmp_path, cmds = twoFlowcells
+        for run in (GEX_RUN, ATAC_RUN):
+            shutil.rmtree(tmp_path / "base" / run)  # fixture's single-dir layout
+        makeRun(
+            tmp_path,
+            GEX_RUN,
+            {"99L001": "con_RNA", "99L002": "ko_RNA"},
+            ["R1", "R2"],
+            serial="AV251009",
+        )
+        makeRun(
+            tmp_path,
+            ATAC_RUN,
+            {"99L003": "con_ATAC", "99L004": "ko_ATAC"},
+            ["I1", "I2", "R1", "R2"],
+            serial="AV261103",
+        )
+
+        def aviti(run, serial):
+            config = runConfig(tmp_path, run)
+            config["Paths"]["baseData"] = str(tmp_path / "base" / serial)
+            config["Options"]["sequencerType"] = "Aviti"
+            return config
+
+        PushButton.runFlowcell(aviti(ATAC_RUN, "AV261103"), MULTIOME)
+
+        assert len(cmds) == 1
+        gex = f"{tmp_path}/base/AV251009/{GEX_RUN}/Project_{PROJECT}"
+        atac = f"{tmp_path}/base/AV261103/{ATAC_RUN}/Project_{PROJECT}"
+        assert f"--gex-indir {gex} " in cmds[0]
+        assert f"--atac-indir {atac} " in cmds[0]
+        out = next((tmp_path / "base" / "AV261103" / ATAC_RUN).glob("Analysis_*/*"))
+        markDone(out, {"con": ("99L001", "99L003"), "ko": ("99L002", "99L004")})
+        cmds.clear()
+
+        PushButton.runFlowcell(aviti(GEX_RUN, "AV251009"), MULTIOME)
+
+        assert cmds == []
+
     def test_flowcell_processed_first_runs_the_joint_arc_across_flowcells(
         self, twoFlowcells
     ):
