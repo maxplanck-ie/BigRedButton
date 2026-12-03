@@ -702,8 +702,6 @@ def sendToParkour(config, msg):
     aviti_check = glob.glob(f"{basePath}/{runID}/RunManifest.csv")
     if aviti_check:
         FCID = config.get("Options", "runID").split("_")[2]
-        if "-" in FCID:
-            FCID = FCID.split("-")[-1]
         d = {"flowcell_id": FCID}
         d["sequences"] = json.dumps(msg)
     else:
