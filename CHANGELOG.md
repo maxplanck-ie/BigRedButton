@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/maxplanck-ie/BigRedButton/compare/v1.6.0...v1.6.1) (2026-12-10)
+
+
+### Documentation
+
+* updating documentation for installation ([#209](https://github.com/maxplanck-ie/BigRedButton/issues/209)) ([b096b73](https://github.com/maxplanck-ie/BigRedButton/commit/b096b73d4192a94e4829c39ee0a5d8e30bb09c0e))
+
 ## [1.6.0](https://github.com/maxplanck-ie/BigRedButton/compare/v1.5.0...v1.6.0) (2026-12-03)
 
 
