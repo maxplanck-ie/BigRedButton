@@ -24,17 +24,31 @@ An analysis can be rerun by deleting `analysis.done` in the folder holding the d
 
 The pipeline can be woken from sleep by sending it a `HUP` signal (e.g., `killall -HUP BigRedButton.py`).
 
-The configuration file in the source directory should be copied to your home directory and modified to suite your needs (see the documentation in the file). Also, you should run `nohup BigRedButton.py &` to start the pipeline, so it continues after you log out.
+The configuration file in the source directory should be copied to your home directory and modified to suite your needs (see the documentation in the file). Also, you should run `nohup BigRedButton.py &` to start the pipeline or use a `tmux` session, so it continues after you log out.
 
-Installation
+## Installation
 
-```
-conda create -n BRB python -y
-conda activate BRB
-git clone git@github.com:maxplanck-ie/BigRedButton.git
-cd BigRedButton
-pip install .
-```
+Clone this repository and run the install script. It creates a version-named
+conda env (e.g. `BRB_v1.6.0`) from the latest git tag and installs
+BigRedButton into it, so the reported version always matches what's running
+and older releases stay available side by side.
+
+ > git clone https://github.com/maxplanck-ie/BigRedButton.git
+ > cd BigRedButton  
+ > ./install_brb.sh  
+ > VERSION=$(git tag -l | tail -1)
+ > conda activate BRB_${VERSION}
+
+## Running
+
+Fill in the BigRedButton.ini file appropriately. By default the config file is expected to be in ~/configs/BigRedButton_prod.ini.
+
+ > BigRedButton
+
+or 
+
+ > BigRedButton -c /path/to/config.ini
+
 
 > [!NOTE]
 > If you get `LookupError: setuptools-scm was unable to detect version`. Ensure that git is available on the conda environment you've just activated: `conda install git`.
